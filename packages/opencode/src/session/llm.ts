@@ -29,6 +29,8 @@ import * as OtelTracer from "@effect/opentelemetry/Tracer"
 import { LLMAISDK } from "./llm/ai-sdk"
 import { LLMNativeRuntime } from "./llm/native-runtime"
 import { LLMRequestPrep } from "./llm/request"
+import { LLMReplayRuntime } from "./llm/replay"
+import { SessionProfile } from "./profile"
 
 export const OUTPUT_TOKEN_MAX = ProviderTransform.OUTPUT_TOKEN_MAX
 
@@ -103,14 +105,26 @@ const live: Layer.Layer<
       )
 
       const isWorkflow = language instanceof GitLabWorkflowLanguageModel
-      const prepared = yield* LLMRequestPrep.prepare({
-        ...input,
-        provider: item,
-        auth: info,
-        plugin,
+      const profile = {
+        session_id: input.sessionID,
+        provider: input.model.providerID,
+        model: input.model.id,
+        agent: input.agent.name,
+        small: input.small ?? false,
+      }
+      const prepared = yield* SessionProfile.time(
         flags,
-        isWorkflow,
-      })
+        "llm.prepare",
+        profile,
+        LLMRequestPrep.prepare({
+          ...input,
+          provider: item,
+          auth: info,
+          plugin,
+          flags,
+          isWorkflow,
+        }),
+      )
 
       // Wire up toolExecutor for DWS workflow models so that tool calls
       // from the workflow service are executed via opencode's tool system
@@ -223,6 +237,41 @@ const live: Layer.Layer<
 
       // Runtime seam: native is an opt-in adapter over @opencode-ai/llm. It
       // either returns a ready LLMEvent stream or a concrete fallback reason.
+      if (flags.trajectoryReplayFile) {
+        const replay = LLMReplayRuntime.stream({
+          model: input.model,
+          provider: item,
+          auth: info,
+          messages: prepared.messages,
+          tools: prepared.tools,
+          toolChoice: input.toolChoice,
+          temperature: prepared.params.temperature,
+          topP: prepared.params.topP,
+          topK: prepared.params.topK,
+          maxOutputTokens: prepared.params.maxOutputTokens,
+          providerOptions: prepared.params.options,
+          messageTransformOptions: prepared.messageTransformOptions,
+          headers: prepared.headers,
+          abort: input.abort,
+          flags,
+          sessionID: input.sessionID,
+          requestID: input.user.id,
+          agent: input.agent.name,
+          small: input.small,
+        })
+        if (replay.type === "supported") {
+          yield* Effect.logInfo("llm runtime selected", {
+            "llm.runtime": "replay",
+            "llm.provider": input.model.providerID,
+            "llm.model": input.model.id,
+            "replay.trajectory": flags.trajectoryReplayFile,
+          })
+          return {
+            type: "native" as const,
+            stream: replay.stream,
+          }
+        }
+      }
       if (flags.experimentalNativeLlm) {
         const native = LLMNativeRuntime.stream({
           model: input.model,

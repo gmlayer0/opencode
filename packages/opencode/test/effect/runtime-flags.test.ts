@@ -99,6 +99,28 @@ describe("RuntimeFlags", () => {
     }),
   )
 
+  it.effect("parses replay and profile flags", () =>
+    Effect.gen(function* () {
+      const flags = yield* readFlags.pipe(
+        Effect.provide(
+          fromConfig({
+            OPENCODE_REPLAY_TRAJECTORY: "/tmp/trajectory.json",
+            OPENCODE_REPLAY_URL: "http://127.0.0.1:8080/v1",
+            OPENCODE_REPLAY_STRICT: "false",
+            OPENCODE_PROFILE: "true",
+            OPENCODE_PROFILE_PATH: "/tmp/opencode-profile.jsonl",
+          }),
+        ),
+      )
+
+      expect(flags.trajectoryReplayFile).toBe("/tmp/trajectory.json")
+      expect(flags.trajectoryReplayURL).toBe("http://127.0.0.1:8080/v1")
+      expect(flags.trajectoryReplayStrict).toBe(false)
+      expect(flags.profile).toBe(true)
+      expect(flags.profilePath).toBe("/tmp/opencode-profile.jsonl")
+    }),
+  )
+
   it.effect("layer accepts partial test overrides and fills defaults from Config definitions", () =>
     Effect.gen(function* () {
       const flags = yield* readFlags.pipe(

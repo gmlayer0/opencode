@@ -7,6 +7,12 @@ const positiveInteger = (name: string) =>
     Config.map((value) => (Number.isInteger(value) && value > 0 ? value : undefined)),
     Config.orElse(() => Config.succeed(undefined)),
   )
+const optionalString = (name: string) =>
+  Config.string(name).pipe(Config.option, Config.map(Option.getOrUndefined))
+const firstString = (...names: string[]) =>
+  Config.all(names.map(optionalString)).pipe(
+    Config.map((values) => values.find((value) => typeof value === "string" && value.trim() !== "")),
+  )
 const experimental = bool("OPENCODE_EXPERIMENTAL")
 const enabledByExperimental = (name: string) =>
   Config.all({ experimental, enabled: Config.boolean(name).pipe(Config.option) }).pipe(
@@ -52,6 +58,19 @@ export class Service extends ConfigService.Service<Service>()("@opencode/Runtime
   bashDefaultTimeoutMs: positiveInteger("OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS"),
   experimentalNativeLlm: bool("OPENCODE_EXPERIMENTAL_NATIVE_LLM"),
   experimentalWebSockets: bool("OPENCODE_EXPERIMENTAL_WEBSOCKETS"),
+  trajectoryReplayFile: firstString(
+    "OPENCODE_REPLAY_TRAJECTORY",
+    "OPENCODE_TRAJECTORY_REPLAY_FILE",
+    "OPENCODE_SWEBENCH_TRAJECTORY",
+  ),
+  trajectoryReplayURL: firstString(
+    "OPENCODE_REPLAY_URL",
+    "OPENCODE_TRAJECTORY_REPLAY_URL",
+    "OPENCODE_DUMMY_API_URL",
+  ),
+  trajectoryReplayStrict: Config.boolean("OPENCODE_REPLAY_STRICT").pipe(Config.withDefault(true)),
+  profile: bool("OPENCODE_PROFILE"),
+  profilePath: optionalString("OPENCODE_PROFILE_PATH"),
   client: Config.string("OPENCODE_CLIENT").pipe(Config.withDefault("cli")),
 }) {}
 
